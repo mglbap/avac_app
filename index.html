@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<title>Sistema de Ordens de Trabalho - AVAC</title>
+<link rel="icon" type="image/png" href="ot.png">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+body{
+    font-family: Arial;
+    margin:20px;
+    background:#f4f6f9;
+}
+h1{ color:#1f3c88; }
+
+.container{
+    background:white;
+    padding:20px;
+    border-radius:10px;
+    box-shadow:0 0 10px rgba(0,0,0,0.1);
+}
+
+input, select, textarea{
+    padding:8px;
+    margin:5px 0;
+    width:100%;
+}
+
+button{
+    padding:8px 12px;
+    margin:5px 0;
+    cursor:pointer;
+}
+
+table{
+    width:100%;
+    border-collapse: collapse;
+    margin-top:20px;
+}
+
+th, td{
+    border:1px solid #ddd;
+    padding:8px;
+    text-align:center;
+}
+
+th{
+    background:#1f3c88;
+    color:white;
+}
+
+tr:hover{
+    background:#f1f1f1;
+    cursor:pointer;
+}
+
+.indicador{
+    font-weight:bold;
+    margin-left:20px;
+}
+
+.vermelho{color:red;}
+.verde{color:green;}
+
+/* MODAL */
+.modal{
+    display:none;
+    position:fixed;
+    inset:0;
+    background:rgba(0,0,0,0.6);
+    justify-content:center;
+    align-items:center;
+}
+
+.modal-content{
+    background:white;
+    width:600px;
+    padding:20px;
+    border-radius:10px;
+}
+
+.close{
+    float:right;
+    cursor:pointer;
+    font-size:20px;
+    color:red;
+}
+</style>
+</head>
+<body>
+
+<h1>📋 Sistema de Ordens de Trabalho - AVAC </h1>
+<span id="indicadorAlteracoes" class="indicador verde" style="font-size: 20px;">✔ Tudo Guardado</span>
+
+
+<div class="container">
+
+<h3>Nova / Editar Ordem</h3>
+
+<input type="hidden" id="indiceEditar">
+
+<input type="text" id="numero" placeholder="Nº Ordem">
+<input type="text" id="cliente" placeholder="Cliente">
+<input type="text" id="local" placeholder="Local">
+<input type="text" id="tecnico" placeholder="Técnico">
+
+<select id="estado">
+<option>Pendente</option>
+<option>Em Curso</option>
+<option>Concluída</option>
+</select>
+
+<input type="date" id="dataAgendada">
+<input type="time" id="horaAgendada">
+
+<button onclick="guardarOT()" style="background:green;color:white;">Guardar</button>
+<button onclick="limparCampos()">Cancelar</button>
+<button onclick="apagarOrdem()">Apagar</button>
+<button onclick="exportarExcel()" 
+style="background:#1f3c88;color:white;margin-bottom:10px;">
+📊 Exportar para Excel
+</button>
+
+
+<table id="tabela">
+<thead>
+<tr>
+<th>Nº</th>
+<th>Cliente</th>
+<th>Técnico</th>
+<th>Agendamento</th>
+<th>Estado</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+
+</div>
+
+<!-- MODAL RELATÓRIO -->
+<div id="modalDetalhe" class="modal">
+<div class="modal-content">
+<span class="close" onclick="fecharModal()">&times;</span>
+<h3>Relatório da Intervenção</h3>
+
+<p><b>Ordem:</b> <span id="detNumero"></span></p>
+<p><b>Cliente:</b> <span id="detCliente"></span></p>
+<p><b>Técnico:</b> <span id="detTecnico"></span></p>
+
+<label>O que foi feito:</label>
+<textarea id="relatorioServico" rows="6"></textarea>
+
+<label>Peças/Substituições:</label>
+<textarea id="pecas"></textarea>
+
+<button onclick="guardarRelatorio()" style="background:blue;color:white;">Guardar Relatório</button>
+<button onclick="marcarConcluida()" style="background:green;color:white;">Marcar Concluída</button>
+
+<p><b>Concluída em:</b> <span id="dataConclusao"></span></p>
+
+</div>
+</div>
+
+<script>
+let ordens = JSON.parse(localStorage.getItem("ordensAVAC")) || [];
+let alteracoesNaoGuardadas = false;
+let indiceAtual = null;
+
+function apagarOrdem(indice){
+
+    if(!confirm("Tem a certeza que deseja apagar esta Ordem de Trabalho?")){
+        return;
+    }
+
+    ordens.splice(indice, 1);   // remove do array
+
+    marcarAlteracao();          // ativa indicador 🔴 se tiveres
+    guardarLocal();             // grava no localStorage
+    listar();                   // atualiza tabela
+}
+
+
+function marcarAlteracao(){
+    alteracoesNaoGuardadas = true;
+    indicadorAlteracoes.innerHTML="🔴 Alterações não guardadas";
+    indicadorAlteracoes.className="indicador vermelho";
+}
+
+function guardarLocal(){
+    localStorage.setItem("ordensAVAC", JSON.stringify(ordens));
+    alteracoesNaoGuardadas = false;
+    indicadorAlteracoes.innerHTML="✔ Tudo Guardado";
+    indicadorAlteracoes.className="indicador verde";
+}
+
+function guardarOT(){
+    let indice = indiceEditar.value;
+
+    let ot = {
+        numero: numero.value,
+        cliente: cliente.value,
+        local: local.value,
+        tecnico: tecnico.value,
+        estado: estado.value,
+        dataAgendada: dataAgendada.value,
+        horaAgendada: horaAgendada.value,
+        relatorio: indice!=="" ? ordens[indice].relatorio : "",
+        pecas: indice!=="" ? ordens[indice].pecas : "",
+        dataConclusao: indice!=="" ? ordens[indice].dataConclusao : ""
+    };
+
+    if(indice===""){
+        ordens.push(ot);
+    } else {
+        ordens[indice]=ot;
+    }
+
+    marcarAlteracao();
+    guardarLocal();
+    listar();
+    limparCampos();
+}
+
+function listar(){
+    let tbody = document.querySelector("#tabela tbody");
+    tbody.innerHTML="";
+
+    ordens.forEach((ot,i)=>{
+        let tr=document.createElement("tr");
+
+        // 1 clique = editar
+        tr.onclick=()=>editar(i);
+
+        // 2 cliques = abrir relatório
+        tr.ondblclick=()=>abrirModal(i);
+
+        tr.innerHTML=`
+        <td>${ot.numero}</td>
+        <td>${ot.cliente}</td>
+        <td>${ot.tecnico}</td>
+        <td>${ot.dataAgendada || "-"} ${ot.horaAgendada || ""}</td>
+        <td>${ot.estado}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function editar(i){
+    let ot=ordens[i];
+    numero.value=ot.numero;
+    cliente.value=ot.cliente;
+    local.value=ot.local;
+    tecnico.value=ot.tecnico;
+    estado.value=ot.estado;
+    dataAgendada.value=ot.dataAgendada;
+    horaAgendada.value=ot.horaAgendada;
+    indiceEditar.value=i;
+}
+
+function abrirModal(i){
+    indiceAtual = i;
+    let ot = ordens[i];
+
+    detNumero.innerText = ot.numero;
+    detCliente.innerText = ot.cliente;
+    detTecnico.innerText = ot.tecnico;
+    relatorioServico.value = ot.relatorio || "";
+    pecas.value = ot.pecas || "";
+    dataConclusao.innerText = ot.dataConclusao || "-";
+
+    modalDetalhe.style.display="flex";
+}
+
+function fecharModal(){
+    modalDetalhe.style.display="none";
+}
+
+function guardarRelatorio(){
+    if(indiceAtual===null) return;
+
+    ordens[indiceAtual].relatorio = relatorioServico.value;
+    ordens[indiceAtual].pecas = pecas.value;
+
+    marcarAlteracao();
+    guardarLocal();
+    alert("Relatório guardado!");
+}
+
+function marcarConcluida(){
+    if(indiceAtual===null) return;
+
+    ordens[indiceAtual].estado="Concluída";
+    ordens[indiceAtual].dataConclusao = new Date().toISOString().slice(0,16).replace("T"," ");
+
+    marcarAlteracao();
+    guardarLocal();
+    listar();
+    abrirModal(indiceAtual);
+}
+
+function limparCampos(){
+    document.querySelectorAll("input").forEach(c=>c.value="");
+    indiceEditar.value="";
+}
+
+function exportarExcel(){
+
+    if(ordens.length === 0){
+        alert("Não existem ordens para exportar.");
+        return;
+    }
+
+    // Converter dados para formato tabela
+    let dados = ordens.map(ot => ({
+        "Nº Ordem": ot.numero || "",
+        "Cliente": ot.cliente || "",
+        "Local": ot.local || "",
+        "Técnico": ot.tecnico || "",
+        "Estado": ot.estado || "",
+        "Data Agendada": ot.dataAgendada || "",
+        "Hora": ot.horaAgendada || "",
+        "Relatório Técnico": ot.relatorio || "",
+        "Peças/Substituições": ot.pecas || "",
+        "Data Conclusão": ot.dataConclusao || ""
+    }));
+
+    // Criar worksheet
+    const worksheet = XLSX.utils.json_to_sheet(dados);
+
+    // Criar workbook
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Ordens AVAC");
+
+    // Nome automático com data
+    const dataHoje = new Date().toISOString().split("T")[0];
+
+    // Exportar ficheiro
+    XLSX.writeFile(workbook, `Ordens_AVAC_${dataHoje}.xlsx`);
+}
+
+window.onclick=function(e){
+    if(e.target==modalDetalhe){
+        fecharModal();
+    }
+}
+
+listar();
+</script>
+
+</body>
+</html>
